@@ -10,20 +10,23 @@ mod model;
 #[cfg(test)]
 mod tests;
 mod ui;
+use appcore::localization::Language;
 use appcore::prelude::*;
 use std::rc::Rc;
 struct InstallerApp {
     core: Rc<controller::Controller>,
+    language: Language,
 }
 impl App for InstallerApp {
     type Body = ui::InstallerView;
     fn new() -> Self {
         Self {
             core: controller::Controller::new(),
+            language: Language::current(),
         }
     }
     fn window(&self) -> WindowOptions {
-        WindowOptions::new("Install mochiOS Kinako")
+        WindowOptions::new(self.language.text("Install mochiOS Kinako", "mochiOS Kinako のインストール"))
             .size(1040.0, 760.0)
             .resizable(true)
     }
@@ -31,7 +34,7 @@ impl App for InstallerApp {
         self.core.can_close()
     }
     fn body(&self, _: &ViewContext) -> Self::Body {
-        ui::InstallerView::new(self.core.clone())
+        ui::InstallerView::new(self.core.clone(), self.language)
     }
 }
 fn main() -> Result<(), ViewKitError> {

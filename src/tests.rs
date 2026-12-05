@@ -330,7 +330,7 @@ fn all_pages_render_in_both_themes_at_compact_and_regular_widths() {
         view::PaintContext,
     };
     let core = controller::Controller::new();
-    let view = ui::InstallerView::new(core.clone());
+    let view = ui::InstallerView::new(core.clone(), appcore::localization::Language::English);
     for theme in [Theme::LIGHT, Theme::DARK] {
         for width in [360.0, 640.0, 1040.0] {
             for page in Page::ALL {
@@ -425,7 +425,7 @@ fn consent_persistence_failure_prevents_completion() {
 #[test]
 fn closing_is_blocked_during_installation_and_reboot_but_not_read_only_checks() {
     let core = controller::Controller::new();
-    let mut app = InstallerApp { core: core.clone() };
+    let mut app = InstallerApp { core: core.clone(), language: appcore::localization::Language::English };
     assert!(app.close_requested());
     core.model.borrow_mut().busy = Some(Busy::Installing);
     assert!(!app.close_requested());
@@ -494,7 +494,7 @@ fn terms_dialog_renders_its_actions_and_blocks_the_underlying_page() {
     let core = controller::Controller::new();
     core.model.borrow_mut().page = Page::Terms;
     core.model.borrow_mut().dialog = Some(Dialog::Disagree);
-    let view = ui::InstallerView::new(core);
+    let view = ui::InstallerView::new(core, appcore::localization::Language::English);
     let theme = Theme::LIGHT;
     let mut list = DisplayList::new();
     let mut text = TextMeasurer::new();

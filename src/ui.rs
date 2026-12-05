@@ -2,6 +2,7 @@ use crate::backend::PROVIDER_GAP;
 use crate::controller::Controller;
 use crate::model::{Action, Busy, Dialog as Modal, Page};
 use mochios_device_consent::DataCategory;
+use appcore::localization::Language;
 use appcore::prelude::*;
 use appcore::viewkit::{
     event::{EventContext, EventResult, ViewEvent},
@@ -19,17 +20,42 @@ struct Cached {
 }
 pub struct InstallerView {
     core: Rc<Controller>,
+    language: Language,
     cached: RefCell<Option<Cached>>,
     theme: Cell<Theme>,
 }
 impl InstallerView {
-    pub fn new(core: Rc<Controller>) -> Self {
+    pub fn new(core: Rc<Controller>, language: Language) -> Self {
         Self {
             core,
+            language,
             cached: RefCell::new(None),
             theme: Cell::new(Theme::current()),
         }
     }
+    fn page_title(&self, page: Page) -> &'static str {
+        let japanese = match page {
+            Page::Welcome => "ようこそ",
+            Page::Terms => "利用規約",
+            Page::Privacy => "プライバシーポリシー",
+            Page::Licenses => "オープンソースライセンス",
+            Page::Collection(DataCategory::UsageDiagnostics) => "使用状況と診断情報",
+            Page::Collection(DataCategory::CrashReports) => "クラッシュレポート",
+            Page::Collection(DataCategory::UpdateResults) => "アップデート結果",
+            Page::ConsentSummary => "プライバシーと同意の確認",
+            Page::Destination => "インストール先",
+            Page::Storage => "ストレージの構成",
+            Page::Review => "インストール内容の確認",
+            Page::Installing => "インストール中",
+            Page::Complete => "インストール完了",
+        };
+        self.language.text(page.title(), japanese)
+    }
+
+    fn english_document_notice(&self) -> Text {
+        self.metadata(self.language.text("Document language: English", "文書の言語は英語です"))
+    }
+
     fn paragraph(text: impl Into<String>) -> Text {
         Text::body(text.into())
     }
@@ -59,8 +85,8 @@ impl InstallerView {
         let Some(docs) = model.documents.as_ref().ok() else {
             return Box::new(
                 self.heading(
-                    "Installer resources are unavailable",
-                    "The required legal documents could not be loaded.",
+                    self.language.text("Installer resources are unavailable", "インストーラーの資料を利用できません"),
+                    self.language.text("The required legal documents could not be loaded.", "必要な法的文書を読み込めませんでした。"),
                 )
                 .child(Self::paragraph(
                     model.documents.as_ref().unwrap_err().clone(),
@@ -70,30 +96,33 @@ impl InstallerView {
         match model.page {
             Page::Welcome => {
                 let mut content = Self::stack().gap(StackGap::Large);
-                if let Some(icon) = &core.icon { content = content.child(Image::new(icon.clone()).accessibility_label("Installer").frame(self.theme.get().spacing.giant, self.theme.get().spacing.giant)); }
+                if let Some(icon) = &core.icon { content = content.child(Image::new(icon.clone()).accessibility_label(self.language.text("Installer", "インストーラー")).frame(self.theme.get().spacing.giant, self.theme.get().spacing.giant)); }
                 Box::new(content.child(Text::styled("mochiOS Kinako", TextRole::DisplayMedium))
-                    .child(self.metadata(format!("Version {}", model.release)))
-                    .child(Self::paragraph("Set up mochiOS on your device."))
-                    .child(Self::paragraph("Review the legal documents and privacy choices, then choose where to install mochiOS.")))
+                    .child(self.metadata(format!("{} {}", self.language.text("Version", "バージョン"), model.release)))
+                    .child(Self::paragraph(self.language.text("Set up mochiOS on your device.", "このデバイスに mochiOS を設定します。")))
+                    .child(Self::paragraph(self.language.text("Review the legal documents and privacy choices, then choose where to install mochiOS.", "法的文書とプライバシーの設定を確認し、mochiOS のインストール先を選択してください。"))))
             }
-            Page::Terms => Box::new(self.heading("Terms of Use", "Review the terms before continuing.")
-                .child(self.metadata(format!("Document version: {}", docs.catalog.document_version)))
+            Page::Terms => Box::new(self.heading(self.language.text("Terms of Use", "利用規約"), self.language.text("Review the terms before continuing.", "続ける前に利用規約を確認してください。"))
+                .child(self.metadata(format!("{} {}", self.language.text("Document version:", "文書の版"), docs.catalog.document_version)))
+                .child(self.english_document_notice())
                 .child(Self::paragraph(docs.text("terms.txt")))),
-            Page::Privacy => Box::new(self.heading("Privacy Policy", "Review the privacy policy. Data sharing is controlled by the choices on the following screens.")
-                .child(self.metadata(format!("Document version: {}", docs.catalog.document_version)))
+            Page::Privacy => Box::new(self.heading(self.language.text("Privacy Policy", "プライバシーポリシー"), self.language.text("Review the privacy policy. Data sharing is controlled by the choices on the following screens.", "プライバシーポリシーを確認してください。データを共有するかどうかは、この後の画面で選択できます。"))
+                .child(self.metadata(format!("{} {}", self.language.text("Document version:", "文書の版"), docs.catalog.document_version)))
+                .child(self.english_document_notice())
                 .child(Self::paragraph(docs.text("privacy.txt")))),
             Page::Licenses => {
                 let mut names = List::new();
                 for (index, license) in docs.catalog.licenses.iter().enumerate() {
-                    let version = license.version.as_deref().unwrap_or(if license.name == "mochiOS" { &model.release } else { "Version not specified" });
+                    let version = license.version.as_deref().unwrap_or(if license.name == "mochiOS" { &model.release } else { self.language.text("Version not specified", "バージョン未記載") });
                     names = names.row(core.row(&license.name, format!("{version} · {}", license.license), model.license == index, Action::License(index)));
                 }
                 let license = &docs.catalog.licenses[model.license];
                 let detail = Self::stack().child(Text::styled(&license.name, TextRole::TitleMedium))
                     .child(self.metadata(&license.license))
-                    .child(Text::label("Copyright")).child(Self::paragraph(docs.text(&license.copyright_file)))
-                    .child(Text::label("License text")).child(Self::paragraph(docs.text(&license.body_file)));
-                Box::new(self.heading("Open Source Licenses", "Select software to read its copyright notice and license.")
+                    .child(self.english_document_notice())
+                    .child(Text::label(self.language.text("Copyright", "著作権"))).child(Self::paragraph(docs.text(&license.copyright_file)))
+                    .child(Text::label(self.language.text("License text", "ライセンス本文"))).child(Self::paragraph(docs.text(&license.body_file)));
+                Box::new(self.heading(self.language.text("Open Source Licenses", "オープンソースライセンス"), self.language.text("Select software to read its copyright notice and license.", "ソフトウェアを選択すると、著作権表示とライセンスを確認できます。"))
                     .child(NavigationSplitView::new(
                         Scroll::new(core.license_list_scroll.clone()).content(names),
                         Scroll::new(core.license_detail_scrolls[model.license].clone()).content(ContentArea::pane(detail)))
@@ -119,23 +148,24 @@ impl InstallerView {
                 };
                 let choices: Box<dyn View> = if compact {
                     Box::new(VStack::new().gap(StackGap::Medium)
-                        .child(choice("Agree", true))
-                        .child(choice("Disagree", false)))
+                        .child(choice(self.language.text("Agree", "同意する"), true))
+                        .child(choice(self.language.text("Disagree", "同意しない"), false)))
                 } else {
                     Box::new(HStack::new().gap(StackGap::Large)
-                        .child(choice("Agree", true))
-                        .child(choice("Disagree", false)))
+                        .child(choice(self.language.text("Agree", "同意する"), true))
+                        .child(choice(self.language.text("Disagree", "同意しない"), false)))
                 };
                 let mut content = VStack::new()
                     .alignment(StackAlignment::Stretch)
                     .gap(StackGap::ExtraLarge)
                     .child(VStack::new().alignment(StackAlignment::Stretch).gap(StackGap::Medium)
-                        .child(Text::styled(model.page.title(), TextRole::TitleLarge).alignment(TextAlignment::Center))
+                        .child(Text::styled(self.page_title(model.page), TextRole::TitleLarge).alignment(TextAlignment::Center))
                         .child(Text::body(docs.text(&docs.disclosure(category, "en").summary_file))
-                            .alignment(TextAlignment::Center).color(theme.colors.text_secondary)))
+                            .alignment(TextAlignment::Center).color(theme.colors.text_secondary))
+                        .child(self.english_document_notice().alignment(TextAlignment::Center)))
                     .child(HStack::new().child(Spacer::new()).child(choices).child(Spacer::new()))
                     .child(HStack::new().child(Spacer::new())
-                        .child(core.button(if model.details[category.index()] { "Hide Details" } else { "Show Details" }, Action::Details).toolbar())
+                        .child(core.button(if model.details[category.index()] { self.language.text("Hide Details", "詳細を隠す") } else { self.language.text("Show Details", "詳細を表示") }, Action::Details).toolbar())
                         .child(Spacer::new()));
                 if model.details[category.index()] {
                     for field in &docs.disclosure(category, "en").fields {
@@ -145,77 +175,85 @@ impl InstallerView {
                 Box::new(content)
             }
             Page::ConsentSummary => {
-                let mut content = self.heading("Privacy & Consent", "Review your choices before choosing an installation destination.");
+                let mut content = self.heading(self.language.text("Privacy & Consent", "プライバシーと同意"), self.language.text("Review your choices before choosing an installation destination.", "インストール先を選ぶ前に、選択内容を確認してください。"));
                 for (title, value, page) in [
-                    ("Terms of Use", if model.record.terms.is_some() { "Agreed" } else { "Not agreed" }, Page::Terms),
-                    ("Privacy Policy", if model.record.privacy.is_some() { "Reviewed" } else { "Not reviewed" }, Page::Privacy),
-                    ("Open Source Licenses", if model.record.open_source_licenses.is_some() { "Reviewed" } else { "Not reviewed" }, Page::Licenses),
+                    (self.language.text("Terms of Use", "利用規約"), if model.record.terms.is_some() { self.language.text("Agreed", "同意済み") } else { self.language.text("Not agreed", "未同意") }, Page::Terms),
+                    (self.language.text("Privacy Policy", "プライバシーポリシー"), if model.record.privacy.is_some() { self.language.text("Reviewed", "確認済み") } else { self.language.text("Not reviewed", "未確認") }, Page::Privacy),
+                    (self.language.text("Open Source Licenses", "オープンソースライセンス"), if model.record.open_source_licenses.is_some() { self.language.text("Reviewed", "確認済み") } else { self.language.text("Not reviewed", "未確認") }, Page::Licenses),
                 ] { content = content.child(self.summary_row(core, title, value, page)); }
                 for category in DataCategory::ALL {
-                    content = content.child(self.summary_row(core, Page::Collection(category).title(), model.record.permission(category).map_or("Not selected", |p| if p.agreed() { "Agree" } else { "Disagree" }), Page::Collection(category)));
+                    content = content.child(self.summary_row(core, self.page_title(Page::Collection(category)), model.record.permission(category).map_or(self.language.text("Not selected", "未選択"), |p| if p.agreed() { self.language.text("Agree", "同意する") } else { self.language.text("Disagree", "同意しない") }), Page::Collection(category)));
                 }
                 Box::new(content)
             }
             Page::Destination => {
-                let mut content = self.heading("Choose a Destination", "Select a disk for mochiOS. The running system and installation media cannot be used.")
-                    .child(core.button("Refresh Disks", Action::Refresh).toolbar().enabled(model.busy.is_none()));
+                let mut content = self.heading(self.language.text("Choose a Destination", "インストール先を選択"), self.language.text("Select a disk for mochiOS. The running system and installation media cannot be used.", "mochiOS をインストールするディスクを選択してください。使用中のシステムディスクやインストールメディアは選択できません。"))
+                    .child(core.button(self.language.text("Refresh Disks", "ディスク一覧を更新"), Action::Refresh).toolbar().enabled(model.busy.is_none()));
                 if let Some(inventory) = &model.inventory {
-                    if inventory.disks.is_empty() { content = content.child(Self::paragraph("No physical disks are available.")); }
+                    if inventory.disks.is_empty() { content = content.child(Self::paragraph(self.language.text("No physical disks are available.", "利用できる物理ディスクがありません。"))); }
                     for disk in &inventory.disks {
                         content = content.child(core.button(&disk.entry.name, Action::SelectDisk(disk.entry.id))
                             .enabled(disk.blocked.is_none()).accessibility_selected(model.selected_disk == Some(disk.entry.id))
                             .style(if model.selected_disk == Some(disk.entry.id) { ButtonStyle::Primary } else { ButtonStyle::Standard }))
-                            .child(self.metadata(format!("{} · Disk ID {} · {}-byte sectors", bytes(disk.entry.capacity), disk.entry.id, disk.entry.sector_bytes)));
+                            .child(self.metadata(match self.language {
+                                Language::English => format!("{} · Disk ID {} · {}-byte sectors", bytes(disk.entry.capacity), disk.entry.id, disk.entry.sector_bytes),
+                                Language::Japanese => format!("{} · ディスク ID {} · セクター {} バイト", bytes(disk.entry.capacity), disk.entry.id, disk.entry.sector_bytes),
+                            }));
                         if let Some(reason) = &disk.blocked { content = content.child(self.metadata(reason)); }
                     }
-                } else if model.busy == Some(Busy::Discovering) { content = content.child(Self::paragraph("Reading disk information…")); }
+                } else if model.busy == Some(Busy::Discovering) { content = content.child(Self::paragraph(self.language.text("Reading disk information…", "ディスク情報を読み込み中…"))); }
                 Box::new(content)
             }
             Page::Storage => {
-                let mut content = self.heading("Storage Configuration", "Review the destination and storage layout.");
-                if let Some(disk) = model.target() { content = content.child(self.info("Destination", format!("{} · {}", disk.entry.name, bytes(disk.entry.capacity)))); }
+                let mut content = self.heading(self.language.text("Storage Configuration", "ストレージの構成"), self.language.text("Review the destination and storage layout.", "インストール先とパーティションの構成を確認してください。"));
+                if let Some(disk) = model.target() { content = content.child(self.info(self.language.text("Destination", "インストール先"), format!("{} · {}", disk.entry.name, bytes(disk.entry.capacity)))); }
                 if let Some(plan) = &model.plan {
                     for partition in &plan.partitions { content = content.child(Self::paragraph(partition)); }
                 } else if model.busy == Some(Busy::Preparing) {
-                    content = content.child(Self::paragraph(model.progress.as_ref().map_or("Checking storage configuration…", |progress| progress.stage.as_str())));
+                    content = content.child(Self::paragraph(model.progress.as_ref().map_or(self.language.text("Checking storage configuration…", "ストレージの構成を確認中…"), |progress| progress.stage.as_str())));
                 } else {
-                    content = content.child(self.metadata("A proposed partition layout has not been provided."));
+                    content = content.child(self.metadata(self.language.text("A proposed partition layout has not been provided.", "パーティション構成の案がまだありません。")));
                     if let Some(inventory) = &model.inventory {
                         for part in inventory.snapshot.entries.iter().filter(|e| e.parent == model.selected_disk) {
-                            content = content.child(self.info(if part.kind == appcore::storage::Kind::OutsidePartitions { "Outside partitions" } else { "Existing partition" }, format!("{} · {}", part.name, bytes(part.capacity))));
+                            content = content.child(self.info(if part.kind == appcore::storage::Kind::OutsidePartitions { self.language.text("Outside partitions", "パーティション外の領域") } else { self.language.text("Existing partition", "既存のパーティション") }, format!("{} · {}", part.name, bytes(part.capacity))));
                         }
                     }
                 }
                 Box::new(content)
             }
             Page::Review => {
-                let mut content = self.heading("Review Installation", "Review every change before starting installation.")
-                    .child(self.info("System", format!("mochiOS Kinako {}", model.release)));
-                if let Some(disk) = model.target() { content = content.child(self.info("Destination", format!("{} · {} · ID {}", disk.entry.name, bytes(disk.entry.capacity), disk.entry.id))); }
+                let mut content = self.heading(self.language.text("Review Installation", "インストール内容の確認"), self.language.text("Review every change before starting installation.", "インストールを開始する前に、変更内容をすべて確認してください。"))
+                    .child(self.info(self.language.text("System", "システム"), format!("mochiOS Kinako {}", model.release)));
+                if let Some(disk) = model.target() { content = content.child(self.info(self.language.text("Destination", "インストール先"), format!("{} · {} · ID {}", disk.entry.name, bytes(disk.entry.capacity), disk.entry.id))); }
                 if let Some(plan) = &model.plan {
-                    content = content.child(self.info("Partition layout", plan.partitions.join("\n")))
-                        .child(self.info("Volumes to format", plan.formats.join("\n")))
-                        .child(self.info("Data to be removed", &plan.erased_data))
-                        .child(self.info("Installation steps", plan.steps.join("\n")));
-                } else { content = content.child(Self::paragraph(PROVIDER_GAP)); }
+                    content = content.child(self.info(self.language.text("Partition layout", "パーティションの構成"), plan.partitions.join("\n")))
+                        .child(self.info(self.language.text("Volumes to format", "フォーマットするボリューム"), plan.formats.join("\n")))
+                        .child(self.info(self.language.text("Data to be removed", "削除されるデータ"), &plan.erased_data))
+                        .child(self.info(self.language.text("Installation steps", "インストールの手順"), plan.steps.join("\n")));
+                } else { content = content.child(Self::paragraph(self.language.text(
+                    PROVIDER_GAP, "この環境では実際にディスクへ書き込むインストールを利用できません。",
+                ))); }
                 Box::new(content)
             }
             Page::Installing => {
-                let mut content = self.heading(if model.error.is_some() { "Installation Failed" } else { "Installing mochiOS" }, "Keep your device powered on until installation finishes.");
+                let mut content = self.heading(if model.error.is_some() { self.language.text("Installation Failed", "インストールに失敗しました") } else { self.language.text("Installing mochiOS", "mochiOS をインストール中") }, self.language.text("Keep your device powered on until installation finishes.", "インストールが完了するまでデバイスの電源を切らないでください。"));
                 if let Some(progress) = &model.progress {
                     content = content.child(Self::paragraph(&progress.stage));
                     if let (Some(done), Some(total)) = (progress.completed, progress.total) {
-                        if total > 0 && done <= total { content = content.child(ProgressBar::new(done as f32 / total as f32).accessibility_label("Installation progress"))
-                            .child(self.metadata(format!("{} of {}", bytes(done), bytes(total)))); }
+                        if total > 0 && done <= total { content = content.child(ProgressBar::new(done as f32 / total as f32).accessibility_label(self.language.text("Installation progress", "インストールの進捗")))
+                            .child(self.metadata(match self.language {
+                                Language::English => format!("{} of {}", bytes(done), bytes(total)),
+                                Language::Japanese => format!("{} / {}", bytes(done), bytes(total)),
+                            })); }
                     }
                 }
-                if model.error.is_some() && model.busy.is_none() { content = content.child(core.button("Choose a Destination", Action::Recover)); }
+                if model.error.is_some() && model.busy.is_none() { content = content.child(core.button(self.language.text("Choose a Destination", "インストール先を選択"), Action::Recover)); }
                 Box::new(content)
             }
-            Page::Complete => Box::new(self.heading("Installation Complete", "mochiOS Kinako is ready to use.")
-                .child(Self::paragraph("Disconnect any installation media before starting from your mochiOS disk."))
-                .child(self.metadata(if core.supports_reboot() { "Restart to begin using mochiOS." } else { "Restart is unavailable in this environment." }))
-                .child(core.button("Restart", Action::Reboot).style(ButtonStyle::Primary).enabled(model.installed.is_some() && core.supports_reboot() && model.busy.is_none()))),
+            Page::Complete => Box::new(self.heading(self.language.text("Installation Complete", "インストール完了"), self.language.text("mochiOS Kinako is ready to use.", "mochiOS Kinako を使う準備ができました。"))
+                .child(Self::paragraph(self.language.text("Disconnect any installation media before starting from your mochiOS disk.", "mochiOS のディスクから起動する前に、インストールメディアを取り外してください。")))
+                .child(self.metadata(if core.supports_reboot() { self.language.text("Restart to begin using mochiOS.", "再起動して mochiOS を使い始めてください。") } else { self.language.text("Restart is unavailable in this environment.", "この環境では再起動できません。") }))
+                .child(core.button(self.language.text("Restart", "再起動"), Action::Reboot).style(ButtonStyle::Primary).enabled(model.installed.is_some() && core.supports_reboot() && model.busy.is_none()))),
         }
     }
     fn summary_row(&self, core: &Controller, title: &str, value: &str, page: Page) -> HStack {
@@ -223,16 +261,16 @@ impl InstallerView {
             .alignment(StackAlignment::Center)
             .gap(StackGap::Medium)
             .child(self.info(title, value).layout().flex_grow(1.0))
-            .child(core.button("Change…", Action::Edit(page)).toolbar())
+            .child(core.button(self.language.text("Change…", "変更…"), Action::Edit(page)).toolbar())
     }
     fn sidebar(&self) -> VStack {
         let model = self.core.model.borrow();
         let mut sidebar = Self::stack()
             .gap(StackGap::Small)
-            .child(Text::label("Install mochiOS"));
+            .child(Text::label(self.language.text("Install mochiOS", "mochiOS のインストール")));
         for page in Page::ALL {
             sidebar = sidebar.child(
-                Text::metadata(format!("{:02}  {}", page.index() + 1, page.title()))
+                Text::metadata(format!("{:02}  {}", page.index() + 1, self.page_title(page)))
                     .weight(if page == model.page { 600 } else { 400 })
                     .color(if page == model.page {
                         self.theme.get().colors.accent
@@ -253,9 +291,9 @@ impl InstallerView {
             footer = footer.child(
                 core.button(
                     if model.editing {
-                        "Cancel Changes"
+                        self.language.text("Cancel Changes", "変更を取り消す")
                     } else {
-                        "Back"
+                        self.language.text("Back", "戻る")
                     },
                     Action::Back,
                 )
@@ -265,38 +303,38 @@ impl InstallerView {
         footer = footer.child(Spacer::new());
         match model.page {
             Page::Welcome => footer.child(
-                core.button("Get Started", Action::Next)
+                core.button(self.language.text("Get Started", "はじめる"), Action::Next)
                     .style(ButtonStyle::Primary)
                     .enabled(model.can_next()),
             ),
             Page::Terms => footer
                 .child(
-                    core.button("Disagree", Action::DisagreeTerms)
+                    core.button(self.language.text("Disagree", "同意しない"), Action::DisagreeTerms)
                         .enabled(model.documents.is_ok()),
                 )
                 .child(
-                    core.button("Agree and Continue", Action::AgreeTerms)
+                    core.button(self.language.text("Agree and Continue", "同意して続ける"), Action::AgreeTerms)
                         .style(ButtonStyle::Primary)
                         .enabled(model.documents.is_ok()),
                 ),
             Page::Privacy => footer.child(
-                core.button("Continue", Action::ConfirmPrivacy)
+                core.button(self.language.text("Continue", "続ける"), Action::ConfirmPrivacy)
                     .style(ButtonStyle::Primary)
                     .enabled(model.documents.is_ok()),
             ),
             Page::Licenses => footer.child(
-                core.button("Continue", Action::ConfirmLicenses)
+                core.button(self.language.text("Continue", "続ける"), Action::ConfirmLicenses)
                     .style(ButtonStyle::Primary)
                     .enabled(model.documents.is_ok()),
             ),
             Page::Review => footer.child(
-                core.button("Install…", Action::RequestInstall)
+                core.button(self.language.text("Install…", "インストール…"), Action::RequestInstall)
                     .style(ButtonStyle::Primary)
                     .enabled(model.plan.is_some() && model.consent_ready() && model.busy.is_none()),
             ),
             Page::Installing | Page::Complete => footer,
             _ => footer.child(
-                core.button("Continue", Action::Next)
+                core.button(self.language.text("Continue", "続ける"), Action::Next)
                     .style(ButtonStyle::Primary)
                     .enabled(model.can_next()),
             ),
@@ -307,9 +345,9 @@ impl InstallerView {
         if compact && model.page == Page::Terms {
             let back = self.core.button(
                 if model.editing {
-                    "Cancel Changes"
+                    self.language.text("Cancel Changes", "変更を取り消す")
                 } else {
-                    "Back"
+                    self.language.text("Back", "戻る")
                 },
                 Action::Back,
             );
@@ -320,12 +358,12 @@ impl InstallerView {
                         HStack::new()
                             .child(back)
                             .child(Spacer::new())
-                            .child(self.core.button("Disagree", Action::DisagreeTerms)),
+                            .child(self.core.button(self.language.text("Disagree", "同意しない"), Action::DisagreeTerms)),
                     )
                     .child(
                         HStack::new().child(Spacer::new()).child(
                             self.core
-                                .button("Agree and Continue", Action::AgreeTerms)
+                                .button(self.language.text("Agree and Continue", "同意して続ける"), Action::AgreeTerms)
                                 .style(ButtonStyle::Primary)
                                 .enabled(model.documents.is_ok()),
                         ),
@@ -406,38 +444,41 @@ impl InstallerView {
         let mut content = Self::stack();
         content = if modal == Modal::Disagree {
             content
-                .child(Text::styled("Agreement Required", TextRole::TitleSmall))
+                .child(Text::styled(self.language.text("Agreement Required", "利用規約への同意が必要です"), TextRole::TitleSmall))
                 .child(Self::paragraph(
-                    "You must agree to the Terms of Use to install mochiOS.",
+                    self.language.text("You must agree to the Terms of Use to install mochiOS.", "mochiOS をインストールするには、利用規約への同意が必要です。"),
                 ))
                 .child(
                     HStack::new()
                         .gap(StackGap::Small)
-                        .child(self.core.button("Back to Terms", Action::DismissDialog))
+                        .child(self.core.button(self.language.text("Back to Terms", "利用規約に戻る"), Action::DismissDialog))
                         .child(
                             self.core
-                                .button("Quit Installer", Action::Quit)
+                                .button(self.language.text("Quit Installer", "インストーラーを終了"), Action::Quit)
                                 .style(ButtonStyle::Danger),
                         ),
                 )
         } else {
             content
-                .child(Text::styled("Confirm Installation", TextRole::TitleSmall))
+                .child(Text::styled(self.language.text("Confirm Installation", "インストールの最終確認"), TextRole::TitleSmall))
                 .child(Self::paragraph(
                     model
                         .plan
                         .as_ref()
-                        .map_or("An installation plan is required.".into(), |p| {
-                            format!("Install on {}? {}", p.target.name, p.erased_data)
+                        .map_or(self.language.text("An installation plan is required.", "インストール計画が必要です。").into(), |p| {
+                            match self.language {
+                                Language::English => format!("Install on {}? {}", p.target.name, p.erased_data),
+                                Language::Japanese => format!("{} にインストールしますか？\n{}", p.target.name, p.erased_data),
+                            }
                         }),
                 ))
                 .child(
                     HStack::new()
                         .gap(StackGap::Small)
-                        .child(self.core.button("Cancel", Action::DismissDialog))
+                        .child(self.core.button(self.language.text("Cancel", "キャンセル"), Action::DismissDialog))
                         .child(
                             self.core
-                                .button("Erase and Install", Action::ConfirmInstall)
+                                .button(self.language.text("Erase and Install", "消去してインストール"), Action::ConfirmInstall)
                                 .style(ButtonStyle::Danger),
                         ),
                 )
@@ -445,9 +486,9 @@ impl InstallerView {
         Some(
             appcore::viewkit::components::Dialog::new()
                 .accessibility_label(if modal == Modal::Disagree {
-                    "Agreement Required"
+                    self.language.text("Agreement Required", "利用規約への同意が必要です")
                 } else {
-                    "Confirm Installation"
+                    self.language.text("Confirm Installation", "インストールの最終確認")
                 })
                 .on_dismiss(move || queue.submit(Action::DismissDialog))
                 .content(content),
@@ -512,4 +553,42 @@ impl View for InstallerView {
 }
 fn bytes(value: u64) -> String {
     format!("{:.1} GiB", value as f64 / 1073741824.0)
+}
+
+
+#[cfg(test)]
+mod localization_tests {
+    use super::*;
+    use appcore::viewkit::{draw_command::DisplayList, typography::TextMeasurer};
+
+    #[test]
+    fn welcome_and_terms_expose_localized_labels_and_identify_the_original_document() {
+        for (language, started, terms, agree, notice) in [
+            (Language::English, "Get Started", "Terms of Use", "Agree and Continue", "Document language: English"),
+            (Language::Japanese, "はじめる", "利用規約", "同意して続ける", "文書の言語は英語です"),
+        ] {
+            let core = Controller::new();
+            let theme = Theme::current();
+            let mut measurer = TextMeasurer::new();
+            let mut render = |page, width| {
+                core.model.borrow_mut().page = page;
+                let view = InstallerView::new(core.clone(), language);
+                let mut list = DisplayList::new();
+                let mut nodes = Vec::new();
+                view.paint(Rect::new(0.0, 0.0, width, 740.0),
+                    &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut measurer)
+                        .with_accessibility_nodes(&mut nodes));
+                nodes
+            };
+            let welcome = render(Page::Welcome, 1000.0);
+            assert!(welcome.iter().any(|node| node.role == AccessibilityRole::Button
+                && node.label.as_deref() == Some(started) && node.enabled));
+            let terms_nodes = render(Page::Terms, 550.0);
+            assert!(terms_nodes.iter().any(|node| node.label.as_deref() == Some(terms)));
+            assert!(terms_nodes.iter().any(|node| node.label.as_deref() == Some(notice)));
+            let button = terms_nodes.iter().find(|node| node.role == AccessibilityRole::Button
+                && node.label.as_deref() == Some(agree) && node.enabled).unwrap();
+            assert!(button.bounds.origin.x + button.bounds.size.width <= 550.0);
+        }
+    }
 }
