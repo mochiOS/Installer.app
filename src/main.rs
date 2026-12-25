@@ -27,7 +27,7 @@ impl App for InstallerApp {
     }
     fn window(&self) -> WindowOptions {
         WindowOptions::new(self.language.text("Install mochiOS Kinako", "mochiOS Kinako のインストール"))
-            .size(1040.0, 760.0)
+            .size_profile(appcore::viewkit::app::WindowProfile::Wizard)
             .resizable(true)
     }
     fn close_requested(&mut self) -> bool {
