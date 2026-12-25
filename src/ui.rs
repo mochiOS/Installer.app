@@ -404,6 +404,7 @@ impl InstallerView {
         let content: Box<dyn View> = if wide {
             Box::new(
                 NavigationSplitView::new(Scroll::vertical(self.sidebar()), detail)
+                    .fixed_sidebar(ui_size::SIDEBAR + self.theme.get().spacing.extra_large)
                     .shows_divider(false),
             )
         } else {
