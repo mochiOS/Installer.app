@@ -1,3 +1,5 @@
+use appcore::viewkit::theme::component_metrics::wizard as ui_size;
+use appcore::viewkit::theme::SpacingTokens as UiSpacing;
 use crate::backend::PROVIDER_GAP;
 use crate::controller::Controller;
 use crate::model::{Action, Busy, Dialog as Modal, Page};
@@ -126,7 +128,7 @@ impl InstallerView {
                     .child(NavigationSplitView::new(
                         Scroll::new(core.license_list_scroll.clone()).content(names),
                         Scroll::new(core.license_detail_scrolls[model.license].clone()).content(ContentArea::pane(detail)))
-                        .fixed_sidebar(200.0).minimum_detail_width(0.0)
+                        .fixed_sidebar(ui_size::SIDEBAR).minimum_detail_width(0.0)
                         .sidebar_insets(appcore::viewkit::edge_insets::EdgeInsets::ZERO)
                         .layout().flex_grow(1.0)))
             }
@@ -418,9 +420,9 @@ impl InstallerView {
         )
     }
     fn ensure_cached(&self, bounds: Rect) {
-        let wide = bounds.size.width >= 900.0;
+        let wide = bounds.size.width >= ui_size::WIDE;
         let revision = self.core.revision.get();
-        let compact = bounds.size.width < 620.0;
+        let compact = bounds.size.width < ui_size::COMPACT;
         let needs = self.cached.borrow().as_ref().is_none_or(|c| {
             c.revision != revision
                 || c.wide != wide
@@ -495,8 +497,8 @@ impl InstallerView {
         )
     }
     fn modal_bounds(bounds: Rect) -> Rect {
-        let width = (bounds.size.width - 32.0).clamp(0.0, 460.0);
-        let height = (bounds.size.height - 32.0).clamp(0.0, 260.0);
+        let width = (bounds.size.width - UiSpacing::DEFAULT.double_extra_large).clamp(0.0, ui_size::PROMPT_WIDTH);
+        let height = (bounds.size.height - UiSpacing::DEFAULT.double_extra_large).clamp(0.0, ui_size::PROMPT_HEIGHT);
         Rect::new(
             bounds.origin.x + (bounds.size.width - width) * 0.5,
             bounds.origin.y + (bounds.size.height - height) * 0.5,
