@@ -54,8 +54,8 @@ impl InstallerView {
         self.language.text(page.title(), japanese)
     }
 
-    fn english_document_notice(&self) -> Text {
-        self.metadata(self.language.text("Document language: English", "文書の言語は英語です"))
+    fn policy_document_notice(&self) -> Text {
+        self.metadata(self.language.text("Document language: Japanese", "文書の言語は日本語です"))
     }
 
     fn paragraph(text: impl Into<String>) -> Text {
@@ -102,15 +102,15 @@ impl InstallerView {
                 Box::new(content.child(Text::styled("mochiOS Kinako", TextRole::DisplayMedium))
                     .child(self.metadata(format!("{} {}", self.language.text("Version", "バージョン"), model.release)))
                     .child(Self::paragraph(self.language.text("Set up mochiOS on your device.", "このデバイスに mochiOS を設定します。")))
-                    .child(Self::paragraph(self.language.text("Review the legal documents and privacy choices, then choose where to install mochiOS.", "法的文書とプライバシーの設定を確認し、mochiOS のインストール先を選択してください。"))))
+                    .child(Self::paragraph(self.language.text("Review the documents, then choose where to install mochiOS.", "利用条件とプライバシーポリシーを確認し、mochiOS のインストール先を選択してください。"))))
             }
-            Page::Terms => Box::new(self.heading(self.language.text("Terms of Use", "利用規約"), self.language.text("Review the terms before continuing.", "続ける前に利用規約を確認してください。"))
+            Page::Terms => Box::new(self.heading(self.language.text("Terms of Use", "利用規約"), self.language.text("Online service terms do not apply to a local installation.", "ローカルインストールにオンラインサービスの規約への同意は必要ありません。"))
                 .child(self.metadata(format!("{} {}", self.language.text("Document version:", "文書の版"), docs.catalog.document_version)))
-                .child(self.english_document_notice())
+                .child(self.policy_document_notice())
                 .child(Self::paragraph(docs.text("terms.txt")))),
-            Page::Privacy => Box::new(self.heading(self.language.text("Privacy Policy", "プライバシーポリシー"), self.language.text("Review the privacy policy. Data sharing is controlled by the choices on the following screens.", "プライバシーポリシーを確認してください。データを共有するかどうかは、この後の画面で選択できます。"))
+            Page::Privacy => Box::new(self.heading(self.language.text("Privacy Policy", "プライバシーポリシー"), self.language.text("Usage statistics and automatic reporting are disabled.", "利用統計と診断情報の自動送信は停止中です。"))
                 .child(self.metadata(format!("{} {}", self.language.text("Document version:", "文書の版"), docs.catalog.document_version)))
-                .child(self.english_document_notice())
+                .child(self.policy_document_notice())
                 .child(Self::paragraph(docs.text("privacy.txt")))),
             Page::Licenses => {
                 let mut names = List::new();
@@ -121,7 +121,6 @@ impl InstallerView {
                 let license = &docs.catalog.licenses[model.license];
                 let detail = Self::stack().child(Text::styled(&license.name, TextRole::TitleMedium))
                     .child(self.metadata(&license.license))
-                    .child(self.english_document_notice())
                     .child(Text::label(self.language.text("Copyright", "著作権"))).child(Self::paragraph(docs.text(&license.copyright_file)))
                     .child(Text::label(self.language.text("License text", "ライセンス本文"))).child(Self::paragraph(docs.text(&license.body_file)));
                 Box::new(self.heading(self.language.text("Open Source Licenses", "オープンソースライセンス"), self.language.text("Select software to read its copyright notice and license.", "ソフトウェアを選択すると、著作権表示とライセンスを確認できます。"))
@@ -164,7 +163,7 @@ impl InstallerView {
                         .child(Text::styled(self.page_title(model.page), TextRole::TitleLarge).alignment(TextAlignment::Center))
                         .child(Text::body(docs.text(&docs.disclosure(category, "en").summary_file))
                             .alignment(TextAlignment::Center).color(theme.colors.text_secondary))
-                        .child(self.english_document_notice().alignment(TextAlignment::Center)))
+                        .child(self.metadata(self.language.text("Document language: English", "文書の言語は英語です")).alignment(TextAlignment::Center)))
                     .child(HStack::new().child(Spacer::new()).child(choices).child(Spacer::new()))
                     .child(HStack::new().child(Spacer::new())
                         .child(core.button(if model.details[category.index()] { self.language.text("Hide Details", "詳細を隠す") } else { self.language.text("Show Details", "詳細を表示") }, Action::Details).toolbar())
@@ -177,13 +176,13 @@ impl InstallerView {
                 Box::new(content)
             }
             Page::ConsentSummary => {
-                let mut content = self.heading(self.language.text("Privacy & Consent", "プライバシーと同意"), self.language.text("Review your choices before choosing an installation destination.", "インストール先を選ぶ前に、選択内容を確認してください。"));
+                let mut content = self.heading(self.language.text("Privacy & Consent", "プライバシーと同意"), self.language.text("Review the documents before choosing a destination.", "インストール先を選ぶ前に、確認内容を見直してください。"));
                 for (title, value, page) in [
-                    (self.language.text("Terms of Use", "利用規約"), if model.record.terms.is_some() { self.language.text("Agreed", "同意済み") } else { self.language.text("Not agreed", "未同意") }, Page::Terms),
+                    (self.language.text("Terms of Use", "利用規約"), if model.record.terms.is_some() { self.language.text("Reviewed", "確認済み") } else { self.language.text("Not reviewed", "未確認") }, Page::Terms),
                     (self.language.text("Privacy Policy", "プライバシーポリシー"), if model.record.privacy.is_some() { self.language.text("Reviewed", "確認済み") } else { self.language.text("Not reviewed", "未確認") }, Page::Privacy),
                     (self.language.text("Open Source Licenses", "オープンソースライセンス"), if model.record.open_source_licenses.is_some() { self.language.text("Reviewed", "確認済み") } else { self.language.text("Not reviewed", "未確認") }, Page::Licenses),
                 ] { content = content.child(self.summary_row(core, title, value, page)); }
-                for category in DataCategory::ALL {
+                for category in DataCategory::ALL.into_iter().filter(|_| mochios_device_consent::REPORTING_ENABLED) {
                     content = content.child(self.summary_row(core, self.page_title(Page::Collection(category)), model.record.permission(category).map_or(self.language.text("Not selected", "未選択"), |p| if p.agreed() { self.language.text("Agree", "同意する") } else { self.language.text("Disagree", "同意しない") }), Page::Collection(category)));
                 }
                 Box::new(content)
@@ -270,9 +269,11 @@ impl InstallerView {
         let mut sidebar = Self::stack()
             .gap(StackGap::Small)
             .child(Text::label(self.language.text("Install mochiOS", "mochiOS のインストール")));
-        for page in Page::ALL {
+        for (index, page) in Page::ALL.into_iter().filter(|p| {
+            mochios_device_consent::REPORTING_ENABLED || !matches!(p, Page::Collection(_))
+        }).enumerate() {
             sidebar = sidebar.child(
-                Text::metadata(format!("{:02}  {}", page.index() + 1, self.page_title(page)))
+                Text::metadata(format!("{:02}  {}", index + 1, self.page_title(page)))
                     .weight(if page == model.page { 600 } else { 400 })
                     .color(if page == model.page {
                         self.theme.get().colors.accent
@@ -311,11 +312,11 @@ impl InstallerView {
             ),
             Page::Terms => footer
                 .child(
-                    core.button(self.language.text("Disagree", "同意しない"), Action::DisagreeTerms)
+                    core.button(self.language.text("Quit", "終了"), Action::DisagreeTerms)
                         .enabled(model.documents.is_ok()),
                 )
                 .child(
-                    core.button(self.language.text("Agree and Continue", "同意して続ける"), Action::AgreeTerms)
+                    core.button(self.language.text("Continue", "続ける"), Action::AgreeTerms)
                         .style(ButtonStyle::Primary)
                         .enabled(model.documents.is_ok()),
                 ),
@@ -360,12 +361,12 @@ impl InstallerView {
                         HStack::new()
                             .child(back)
                             .child(Spacer::new())
-                            .child(self.core.button(self.language.text("Disagree", "同意しない"), Action::DisagreeTerms)),
+                            .child(self.core.button(self.language.text("Quit", "終了"), Action::DisagreeTerms)),
                     )
                     .child(
                         HStack::new().child(Spacer::new()).child(
                             self.core
-                                .button(self.language.text("Agree and Continue", "同意して続ける"), Action::AgreeTerms)
+                                .button(self.language.text("Continue", "続ける"), Action::AgreeTerms)
                                 .style(ButtonStyle::Primary)
                                 .enabled(model.documents.is_ok()),
                         ),
@@ -447,9 +448,9 @@ impl InstallerView {
         let mut content = Self::stack();
         content = if modal == Modal::Disagree {
             content
-                .child(Text::styled(self.language.text("Agreement Required", "利用規約への同意が必要です"), TextRole::TitleSmall))
+                .child(Text::styled(self.language.text("Quit Installer?", "インストーラーを終了しますか？"), TextRole::TitleSmall))
                 .child(Self::paragraph(
-                    self.language.text("You must agree to the Terms of Use to install mochiOS.", "mochiOS をインストールするには、利用規約への同意が必要です。"),
+                    self.language.text("No changes will be made to your disk.", "ディスクには変更を加えません。"),
                 ))
                 .child(
                     HStack::new()
@@ -489,7 +490,7 @@ impl InstallerView {
         Some(
             appcore::viewkit::components::Dialog::new()
                 .accessibility_label(if modal == Modal::Disagree {
-                    self.language.text("Agreement Required", "利用規約への同意が必要です")
+                    self.language.text("Quit Installer?", "インストーラーを終了しますか？")
                 } else {
                     self.language.text("Confirm Installation", "インストールの最終確認")
                 })
@@ -567,8 +568,8 @@ mod localization_tests {
     #[test]
     fn welcome_and_terms_expose_localized_labels_and_identify_the_original_document() {
         for (language, started, terms, agree, notice) in [
-            (Language::English, "Get Started", "Terms of Use", "Agree and Continue", "Document language: English"),
-            (Language::Japanese, "はじめる", "利用規約", "同意して続ける", "文書の言語は英語です"),
+            (Language::English, "Get Started", "Terms of Use", "Continue", "Document language: Japanese"),
+            (Language::Japanese, "はじめる", "利用規約", "続ける", "文書の言語は日本語です"),
         ] {
             let core = Controller::new();
             let theme = Theme::current();

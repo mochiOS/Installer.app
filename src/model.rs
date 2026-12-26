@@ -222,7 +222,18 @@ impl Wizard {
                         &docs.license_bytes(),
                         now,
                     ));
-                    self.acknowledged(Page::Collection(DataCategory::UsageDiagnostics));
+                    if mochios_device_consent::REPORTING_ENABLED {
+                        self.acknowledged(Page::Collection(DataCategory::UsageDiagnostics));
+                    } else {
+                        // Keep the on-disk schema complete without granting any category.
+                        for c in DataCategory::ALL {
+                            let version = &docs.policy(c).version;
+                            if !self.record.permission(c).is_some_and(|p| !p.agreed() && &p.policy_version == version) {
+                                self.record.set_permission(c, false, version, now);
+                            }
+                        }
+                        self.acknowledged(Page::ConsentSummary);
+                    }
                 }
             }
             Action::Choose(allowed) => {
@@ -250,6 +261,7 @@ impl Wizard {
                     Page::Terms | Page::Privacy | Page::Licenses | Page::Collection(_)
                 ) {
                     if let Page::Collection(c) = page {
+                        if !mochios_device_consent::REPORTING_ENABLED { return Effect::None; }
                         self.drafts[c.index()] = self.record.permission(c).map(|p| p.agreed());
                     }
                     self.page = page;
@@ -303,7 +315,11 @@ impl Wizard {
                     self.editing = false;
                     Page::ConsentSummary
                 } else {
-                    Page::ALL[self.page.index() - 1]
+                    if self.page == Page::ConsentSummary && !mochios_device_consent::REPORTING_ENABLED {
+                        Page::Licenses
+                    } else {
+                        Page::ALL[self.page.index() - 1]
+                    }
                 };
                 self.error = None;
             }

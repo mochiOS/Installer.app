@@ -72,9 +72,11 @@ pub(super) fn plan() -> Plan {
     }
 }
 #[test]
-fn legal_files_are_exact_placeholders_and_loaded_from_external_utf8_files() {
+fn legal_files_are_versioned_and_loaded_from_external_utf8_files() {
     let docs = docs();
-    assert!(docs.files.values().all(|text| text == "abcdef"));
+    assert!(docs.text("terms.txt").contains("利用規約"));
+    assert!(docs.text("privacy.txt").contains("プライバシーポリシー"));
+    assert!(!docs.catalog.document_version.starts_with("placeholder"));
     assert_eq!(docs.catalog.licenses.len(), 2);
     assert_eq!(docs.catalog.licenses[0].license, "Apache-2.0");
     assert_eq!(docs.catalog.licenses[1].license, "MIT");
@@ -104,7 +106,10 @@ fn legal_gates_and_disagreement_confirmation_cannot_be_skipped() {
     w.apply(Action::License(1), 6);
     assert_eq!(w.license, 1);
     w.apply(Action::ConfirmLicenses, 7);
-    assert_eq!(w.page, Page::Collection(DataCategory::UsageDiagnostics));
+    assert_eq!(w.page, Page::ConsentSummary);
+    assert!(w.consent_ready());
+    w.apply(Action::Back, 10);
+    assert_eq!(w.page, Page::Licenses);
 }
 #[test]
 fn choices_are_independent_explicit_and_only_committed_by_continue() {
@@ -150,9 +155,8 @@ fn summary_edits_return_to_summary_and_preserve_unrelated_choices() {
     );
     w.apply(Action::Choose(true), 23);
     assert_eq!(w.record.crash_reports, original.crash_reports);
-    w.apply(Action::Next, 24);
     assert_eq!(w.page, Page::ConsentSummary);
-    assert!(w.record.crash_reports.as_ref().unwrap().agreed());
+    assert!(!w.record.crash_reports.as_ref().unwrap().agreed());
     assert_eq!(w.record.usage_diagnostics, original.usage_diagnostics);
     assert_eq!(w.record.update_results, original.update_results);
     assert!(w.consent_ready());
@@ -385,8 +389,9 @@ fn data_policy_versions_are_independent_and_locale_falls_back_to_english() {
         Action::Edit(Page::Collection(DataCategory::UsageDiagnostics)),
         40,
     );
-    w.apply(Action::Choose(false), 41);
-    w.apply(Action::Next, 42);
+    assert_eq!(w.page, Page::ConsentSummary);
+    w.apply(Action::Edit(Page::Licenses), 41);
+    w.apply(Action::ConfirmLicenses, 42);
     assert!(w.consent_ready());
     assert_eq!(
         w.record.usage_diagnostics.as_ref().unwrap().policy_version,
@@ -454,10 +459,7 @@ fn full_wizard_reaches_completion_only_after_confirmed_verified_test_installatio
     assert_eq!(w.page, Page::Licenses);
     w.apply(Action::ConfirmLicenses, 4);
     for category in DataCategory::ALL {
-        assert_eq!(w.page, Page::Collection(category));
-        w.apply(Action::Choose(false), 5);
-        assert_eq!(w.page, Page::Collection(category));
-        w.apply(Action::Next, 6);
+        assert!(!w.record.permission(category).unwrap().agreed());
     }
     assert_eq!(w.page, Page::ConsentSummary);
     assert!(matches!(w.apply(Action::Next, 7), Effect::Discover));
@@ -502,7 +504,7 @@ fn terms_dialog_renders_its_actions_and_blocks_the_underlying_page() {
         Rect::new(0.0, 0.0, 640.0, 600.0),
         &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut text),
     );
-    for title in ["Agreement Required", "Back to Terms", "Quit Installer"] {
+    for title in ["Quit Installer?", "Back to Terms", "Quit Installer"] {
         assert!(list.commands().iter().any(
             |command| matches!(command,DrawCommand::DrawText{command} if command.text==title)
         ));
