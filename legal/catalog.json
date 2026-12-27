@@ -1,20 +1,20 @@
 {
   "schema_version": 1,
-  "document_version": "2026-12-26-e78d926",
+  "document_version": "2026-12-26-e78d926-oss1",
   "licenses": [
     {
       "name": "mochiOS",
       "version": null,
       "license": "Apache-2.0",
-      "copyright_file": "mochios-license.txt",
+      "copyright_file": "mochios-copyright.txt",
       "body_file": "mochios-license.txt"
     },
     {
-      "name": "Example Library",
-      "version": null,
+      "name": "sha2",
+      "version": "0.10.9",
       "license": "MIT",
-      "copyright_file": "example-license.txt",
-      "body_file": "example-license.txt"
+      "copyright_file": "sha2-copyright.txt",
+      "body_file": "sha2-license.txt"
     }
   ],
   "data_policies": [

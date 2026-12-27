@@ -80,6 +80,13 @@ fn legal_files_are_versioned_and_loaded_from_external_utf8_files() {
     assert_eq!(docs.catalog.licenses.len(), 2);
     assert_eq!(docs.catalog.licenses[0].license, "Apache-2.0");
     assert_eq!(docs.catalog.licenses[1].license, "MIT");
+    assert_eq!(docs.catalog.licenses[1].name, "sha2");
+    assert_eq!(docs.catalog.licenses[1].version.as_deref(), Some("0.10.9"));
+    for license in &docs.catalog.licenses {
+        assert!(docs.text(&license.copyright_file).contains("Copyright"));
+        assert!(docs.text(&license.body_file).contains("WARRANT"));
+        assert_ne!(license.copyright_file, license.body_file);
+    }
     assert!(Documents::load(&documents::resource_root().join("missing")).is_err());
 }
 #[test]
