@@ -7,9 +7,21 @@ use std::path::PathBuf;
 pub const PROVIDER_GAP: &str =
     "Installation is disabled in this build. No disk changes have been made.";
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockReason {
+    System,
+    Mounted,
+    IncompleteInventory,
+    UnknownSource,
+    ReadOnly,
+    UnknownAccess,
+    UnknownCapacity,
+    UnsupportedSector,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Disk {
     pub entry: Entry,
-    pub blocked: Option<String>,
+    pub blocked: Option<BlockReason>,
 }
 #[derive(Clone, Debug)]
 pub struct Inventory {
@@ -56,21 +68,24 @@ impl Inventory {
             .filter(|e| e.kind == Kind::Disk)
             .map(|entry| {
                 let blocked = if system_disks.contains(&entry.id) {
-                    Some("This disk contains the running system or installation media.".into())
+                    Some(BlockReason::System)
                 } else if protected.contains(&entry.id) {
-                    Some("This disk has a mounted volume and is in use.".into())
-                } else if !source_known
-                    || unresolved_source
-                    || snapshot.physical_inventory_unavailable
-                {
-                    Some("The installation source cannot be identified safely.".into())
-                } else if entry.read_only != Some(false) {
-                    Some("Write access is read-only or unknown.".into())
+                    Some(BlockReason::Mounted)
+                } else if snapshot.physical_inventory_unavailable {
+                    Some(BlockReason::IncompleteInventory)
+                } else if !source_known || unresolved_source {
+                    Some(BlockReason::UnknownSource)
+                } else if entry.read_only == Some(true) {
+                    Some(BlockReason::ReadOnly)
+                } else if entry.read_only.is_none() {
+                    Some(BlockReason::UnknownAccess)
                 } else if entry.capacity == 0
                     || entry.sector_bytes == 0
                     || entry.capacity_from_partition_map
                 {
-                    Some("Hardware capacity cannot be verified.".into())
+                    Some(BlockReason::UnknownCapacity)
+                } else if entry.sector_bytes != 512 {
+                    Some(BlockReason::UnsupportedSector)
                 } else {
                     None
                 };
@@ -122,7 +137,7 @@ pub struct VerifiedTarget {
     pub mounted_root: Option<PathBuf>,
 }
 pub trait Backend: Send + Sync {
-    fn inventory(&self) -> Result<Inventory, String>;
+    fn inventory(&self) -> Result<Inventory, appcore::Error>;
     /// 署名済みソースと現在のディスク情報を検証し、変更予定を返します。
     /// ワーカー上で呼ばれます。対象ディスクへの書き込みは行いません。
     /// 検証失敗や未対応の場合はErrを返し、使用可能な計画として扱わせません。

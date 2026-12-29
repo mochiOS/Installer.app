@@ -26,7 +26,11 @@ impl App for InstallerApp {
         }
     }
     fn window(&self) -> WindowOptions {
-        WindowOptions::new(self.language.text("Install mochiOS Kinako", "mochiOS Kinako のインストール"))
+        WindowOptions::new(if self.core.model.borrow().installation_enabled {
+            self.language.text("Install mochiOS Kinako", "mochiOS Kinako のインストール")
+        } else {
+            self.language.text("mochiOS Installer Preview", "mochiOS インストーラーのプレビュー")
+        })
             .size_profile(appcore::viewkit::app::WindowProfile::Wizard)
             .resizable(true)
     }

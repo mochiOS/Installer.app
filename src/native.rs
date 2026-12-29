@@ -39,21 +39,8 @@ fn message(e: impl std::fmt::Debug) -> String {
     format!("Installation failed: {e:?}")
 }
 impl Backend for NativeBackend {
-    fn inventory(&self) -> Result<Inventory, String> {
-        storage::inventory()
-            .map(Inventory::from_snapshot)
-            .map_err(|e| match e {
-                appcore::Error::UnsupportedPlatform => {
-                    "Disk discovery is not available in this preview.".into()
-                }
-                appcore::Error::System(13) => {
-                    "Installer does not have permission to read disk information.".into()
-                }
-                appcore::Error::System(11) => {
-                    "Disk information is not ready yet. Try Refresh Disks again.".into()
-                }
-                _ => format!("Disk information could not be read: {e:?}"),
-            })
+    fn inventory(&self) -> Result<Inventory, appcore::Error> {
+        storage::inventory().map(Inventory::from_snapshot)
     }
     fn prepare(&self, disk: &Disk, release: &str) -> Result<Plan, String> {
         enabled()?;

@@ -110,6 +110,7 @@ pub struct Receipt {
 }
 
 pub struct Wizard {
+    pub installation_enabled: bool,
     pub page: Page,
     pub documents: Result<Arc<Documents>, String>,
     pub record: ConsentRecord,
@@ -128,8 +129,9 @@ pub struct Wizard {
     pub release: String,
 }
 impl Wizard {
-    pub fn new(documents: Result<Documents, String>, release: String) -> Self {
+    pub fn new(documents: Result<Documents, String>, release: String, installation_enabled: bool) -> Self {
         Self {
+            installation_enabled,
             page: Page::Welcome,
             documents: documents.map(Arc::new),
             record: ConsentRecord::default(),
@@ -171,7 +173,7 @@ impl Wizard {
             Page::Welcome | Page::Terms | Page::Privacy | Page::Licenses => self.documents.is_ok(),
             Page::Collection(c) => self.drafts[c.index()].is_some() && self.documents.is_ok(),
             Page::ConsentSummary => self.consent_ready(),
-            Page::Destination => self.consent_ready() && self.target().is_some(),
+            Page::Destination => self.installation_enabled && self.consent_ready() && self.target().is_some(),
             Page::Storage => self.consent_ready() && self.target().is_some() && self.plan.is_some(),
             _ => false,
         }
@@ -198,6 +200,8 @@ impl Wizard {
             return Effect::None;
         }
         match action {
+            Action::Quit if self.page == Page::Destination && self.dialog.is_none()
+                && !self.installation_enabled => return Effect::Quit,
             Action::Quit if self.dialog == Some(Dialog::Disagree) => return Effect::Quit,
             Action::DismissDialog => self.dialog = None,
             Action::DisagreeTerms if self.page == Page::Terms => {

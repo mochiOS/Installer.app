@@ -38,7 +38,7 @@ impl Controller {
             .map_err(|e| format!("Legal documents could not be loaded: {e}"));
         let license_count = docs.as_ref().map_or(0, |d| d.catalog.licenses.len());
         Rc::new_cyclic(|owner| Self {
-            model: RefCell::new(Wizard::new(docs, env!("MOCHIOS_VERSION").into())),
+            model: RefCell::new(Wizard::new(docs, env!("MOCHIOS_VERSION").into(), crate::native::INSTALLATION_ENABLED)),
             revision: Cell::new(0),
             icon: ImageData::decode(include_bytes!("../appicon.png")).ok(),
             scrolls: (0..13).map(|_| ScrollState::new()).collect(),
@@ -131,7 +131,8 @@ impl Controller {
                             move |result| {
                                 if let Some(core) = owner.upgrade() {
                                     core.model.borrow_mut().discovered(result.map_err(|error| {
-                                        format!("Disk discovery could not finish: {error}")
+                                        let language = appcore::localization::Language::current();
+                                        discovery_message(language, error).into()
                                     }));
                                     core.changed();
                                 }
@@ -139,10 +140,13 @@ impl Controller {
                         )
                         .map(|_| ())
                 });
-            if let Err(error) = result {
+            if result.is_err() {
                 let mut model = self.model.borrow_mut();
                 model.busy = None;
-                model.error = Some(format!("Disk discovery could not start: {error}"));
+                model.error = Some(appcore::localization::Language::current().text(
+                    "Could not start disk discovery. Refresh the list.",
+                    "ディスクの確認を開始できません。一覧を更新してください。",
+                ).into());
             }
             return;
         }
@@ -276,6 +280,30 @@ fn task_progress(progress: Progress) -> TaskProgress {
     }
     TaskProgress::indeterminate(progress.stage)
 }
+fn discovery_message(
+    language: appcore::localization::Language,
+    error: TaskError<appcore::Error>,
+) -> &'static str {
+    match error {
+        TaskError::Operation(appcore::Error::UnsupportedPlatform) => language.text(
+            "Disk discovery is unavailable in this environment.",
+            "この環境ではディスク情報を取得できません。",
+        ),
+        TaskError::Operation(appcore::Error::System(13)) => language.text(
+            "Installer lacks permission to read disk information.",
+            "ディスク情報を読み取る権限がありません。",
+        ),
+        TaskError::Operation(appcore::Error::System(11)) => language.text(
+            "Disk information is not ready. Refresh the list.",
+            "ディスクの準備ができていません。しばらく待って一覧を更新してください。",
+        ),
+        _ => language.text(
+            "Could not read disk information. Refresh the list.",
+            "ディスク情報を読み取れません。一覧を更新してください。",
+        ),
+    }
+}
+
 fn task_error(error: TaskError<String>) -> String {
     match error {
         TaskError::Operation(error) => error,
@@ -301,7 +329,7 @@ mod tests {
         release: Mutex<mpsc::Receiver<()>>,
     }
     impl Backend for ReadOnlyBackend {
-        fn inventory(&self) -> Result<Inventory, String> {
+        fn inventory(&self) -> Result<Inventory, appcore::Error> {
             Ok(inventory())
         }
         fn prepare(&self, _: &Disk, _: &str) -> Result<Plan, String> {

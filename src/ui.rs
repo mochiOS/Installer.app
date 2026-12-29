@@ -1,6 +1,6 @@
 use appcore::viewkit::theme::component_metrics::wizard as ui_size;
 use appcore::viewkit::theme::SpacingTokens as UiSpacing;
-use crate::backend::PROVIDER_GAP;
+use crate::backend::{BlockReason, PROVIDER_GAP};
 use crate::controller::Controller;
 use crate::model::{Action, Busy, Dialog as Modal, Page};
 use mochios_device_consent::DataCategory;
@@ -54,6 +54,19 @@ impl InstallerView {
         self.language.text(page.title(), japanese)
     }
 
+    fn disk_reason(&self, reason: &BlockReason) -> &'static str {
+        match reason {
+            BlockReason::System => self.language.text("Running system or installation media", "起動中のシステムまたはインストールメディアです。"),
+            BlockReason::Mounted => self.language.text("A mounted volume is in use.", "マウント中のボリュームがあります。"),
+            BlockReason::IncompleteInventory => self.language.text("Disk information is incomplete. Refresh the list.", "ディスク情報が不完全です。一覧を更新してください。"),
+            BlockReason::UnknownSource => self.language.text("The installation source could not be identified.", "インストール元を特定できません。"),
+            BlockReason::ReadOnly => self.language.text("Read-only disk", "読み取り専用のディスクです。"),
+            BlockReason::UnknownAccess => self.language.text("Write access could not be verified.", "書き込みが可能か確認できません。"),
+            BlockReason::UnknownCapacity => self.language.text("Disk capacity could not be verified.", "ディスクの容量を確認できません。"),
+            BlockReason::UnsupportedSector => self.language.text("Requires 512-byte logical sectors.", "論理セクターが 512 バイトのディスクにのみ対応しています。"),
+        }
+    }
+
     fn policy_document_notice(&self) -> Text {
         self.metadata(self.language.text("Document language: Japanese", "文書の言語は日本語です"))
     }
@@ -101,8 +114,11 @@ impl InstallerView {
                 if let Some(icon) = &core.icon { content = content.child(Image::new(icon.clone()).accessibility_label(self.language.text("Installer", "インストーラー")).frame(self.theme.get().spacing.giant, self.theme.get().spacing.giant)); }
                 Box::new(content.child(Text::styled("mochiOS Kinako", TextRole::DisplayMedium))
                     .child(self.metadata(format!("{} {}", self.language.text("Version", "バージョン"), model.release)))
-                    .child(Self::paragraph(self.language.text("Set up mochiOS on your device.", "このデバイスに mochiOS を設定します。")))
-                    .child(Self::paragraph(self.language.text("Review the documents, then choose where to install mochiOS.", "利用条件とプライバシーポリシーを確認し、mochiOS のインストール先を選択してください。"))))
+                    .child(Self::paragraph(if model.installation_enabled {
+                        self.language.text("Review the documents, then choose where to install mochiOS.", "利用条件とプライバシーポリシーを確認し、インストール先を選択してください。")
+                    } else {
+                        self.language.text("Preview only. You can review the terms and inspect disks. This build cannot install mochiOS.", "この版では利用条件とディスクの情報を確認できます。mochiOS のインストールはできません。")
+                    })))
             }
             Page::Terms => Box::new(self.heading(self.language.text("Terms of Use", "利用規約"), self.language.text("Online service terms do not apply to a local installation.", "ローカルインストールにオンラインサービスの規約への同意は必要ありません。"))
                 .child(self.metadata(format!("{} {}", self.language.text("Document version:", "文書の版"), docs.catalog.document_version)))
@@ -176,7 +192,7 @@ impl InstallerView {
                 Box::new(content)
             }
             Page::ConsentSummary => {
-                let mut content = self.heading(self.language.text("Privacy & Consent", "プライバシーと同意"), self.language.text("Review the documents before choosing a destination.", "インストール先を選ぶ前に、確認内容を見直してください。"));
+                let mut content = self.heading(self.language.text("Privacy & Consent", "プライバシーと同意"), self.language.text("Review your choices before viewing disk information.", "ディスク情報を表示する前に、確認内容を見直してください。"));
                 for (title, value, page) in [
                     (self.language.text("Terms of Use", "利用規約"), if model.record.terms.is_some() { self.language.text("Reviewed", "確認済み") } else { self.language.text("Not reviewed", "未確認") }, Page::Terms),
                     (self.language.text("Privacy Policy", "プライバシーポリシー"), if model.record.privacy.is_some() { self.language.text("Reviewed", "確認済み") } else { self.language.text("Not reviewed", "未確認") }, Page::Privacy),
@@ -188,10 +204,20 @@ impl InstallerView {
                 Box::new(content)
             }
             Page::Destination => {
-                let mut content = self.heading(self.language.text("Choose a Destination", "インストール先を選択"), self.language.text("Select a disk for mochiOS. The running system and installation media cannot be used.", "mochiOS をインストールするディスクを選択してください。使用中のシステムディスクやインストールメディアは選択できません。"))
+                let mut content = if model.installation_enabled {
+                    self.heading(self.language.text("Choose a Destination", "インストール先を選択"), self.language.text("Select a disk for mochiOS. The running system and installation media cannot be used.", "インストール先を選択してください。起動中のディスクは選択できません。"))
+                } else {
+                    self.heading(self.language.text("Disk Information", "ディスク情報"), self.language.text("Preview only. No disks will be changed.", "確認のみのため、ディスクには書き込みません。"))
+                }
                     .child(core.button(self.language.text("Refresh Disks", "ディスク一覧を更新"), Action::Refresh).toolbar().enabled(model.busy.is_none()));
                 if let Some(inventory) = &model.inventory {
-                    if inventory.disks.is_empty() { content = content.child(Self::paragraph(self.language.text("No physical disks are available.", "利用できる物理ディスクがありません。"))); }
+                    if inventory.disks.is_empty() {
+                        content = content.child(Self::paragraph(if inventory.snapshot.physical_inventory_unavailable {
+                            self.disk_reason(&BlockReason::IncompleteInventory)
+                        } else {
+                            self.language.text("No physical disks were found.", "物理ディスクが見つかりません。")
+                        }));
+                    }
                     for disk in &inventory.disks {
                         let capacity = if disk.entry.capacity == 0 {
                             self.language.text("Capacity unknown", "容量不明").to_owned()
@@ -205,7 +231,7 @@ impl InstallerView {
                                 Language::English => format!("{} · Disk ID {} · {}-byte sectors", capacity, disk.entry.id, disk.entry.sector_bytes),
                                 Language::Japanese => format!("{} · ディスク ID {} · セクター {} バイト", capacity, disk.entry.id, disk.entry.sector_bytes),
                             }));
-                        if let Some(reason) = &disk.blocked { content = content.child(self.metadata(reason)); }
+                        if let Some(reason) = &disk.blocked { content = content.child(self.metadata(self.disk_reason(reason))); }
                     }
                 } else if model.busy == Some(Busy::Discovering) { content = content.child(Self::paragraph(self.language.text("Reading disk information…", "ディスク情報を読み込み中…"))); }
                 Box::new(content)
@@ -273,12 +299,19 @@ impl InstallerView {
         let model = self.core.model.borrow();
         let mut sidebar = Self::stack()
             .gap(StackGap::Small)
-            .child(Text::label(self.language.text("Install mochiOS", "mochiOS のインストール")));
+            .child(Text::label(if model.installation_enabled {
+                self.language.text("Install mochiOS", "mochiOS のインストール")
+            } else {
+                self.language.text("Installer Preview", "インストーラーのプレビュー")
+            }));
         for (index, page) in Page::ALL.into_iter().filter(|p| {
-            mochios_device_consent::REPORTING_ENABLED || !matches!(p, Page::Collection(_))
+            (model.installation_enabled || p.index() <= Page::Destination.index())
+                && (mochios_device_consent::REPORTING_ENABLED || !matches!(p, Page::Collection(_)))
         }).enumerate() {
             sidebar = sidebar.child(
-                Text::metadata(format!("{:02}  {}", index + 1, self.page_title(page)))
+                Text::metadata(format!("{:02}  {}", index + 1, if page == Page::Destination && !model.installation_enabled {
+                    self.language.text("Disk Information", "ディスク情報")
+                } else { self.page_title(page) }))
                     .weight(if page == model.page { 600 } else { 400 })
                     .color(if page == model.page {
                         self.theme.get().colors.accent
@@ -339,6 +372,16 @@ impl InstallerView {
                 core.button(self.language.text("Install…", "インストール…"), Action::RequestInstall)
                     .style(ButtonStyle::Primary)
                     .enabled(model.plan.is_some() && model.consent_ready() && model.busy.is_none()),
+            ),
+            Page::ConsentSummary if !model.installation_enabled => footer.child(
+                core.button(self.language.text("View Disks", "ディスク情報を表示"), Action::Next)
+                    .style(ButtonStyle::Primary)
+                    .enabled(model.can_next()),
+            ),
+            Page::Destination if !model.installation_enabled => footer.child(
+                core.button(self.language.text("Close", "閉じる"), Action::Quit)
+                    .style(ButtonStyle::Primary)
+                    .enabled(model.busy.is_none()),
             ),
             Page::Installing | Page::Complete => footer,
             _ => footer.child(
@@ -569,6 +612,36 @@ fn bytes(value: u64) -> String {
 mod localization_tests {
     use super::*;
     use appcore::viewkit::{draw_command::DisplayList, typography::TextMeasurer};
+
+    #[test]
+    fn preview_shows_disk_protection_and_a_reachable_close_action() {
+        for (language, close, next, reason) in [
+            (Language::English, "Close", "Continue", "Running system or installation media"),
+            (Language::Japanese, "閉じる", "続ける", "起動中のシステムまたはインストールメディアです。"),
+        ] {
+            let core = Controller::new();
+            let mut model = core.model.borrow_mut();
+            model.page = Page::Destination;
+            model.inventory = Some(crate::tests::inventory());
+            drop(model);
+            for theme in [Theme::LIGHT, Theme::DARK] {
+                for width in [360.0, 1040.0] {
+                    let view = InstallerView::new(core.clone(), language);
+                    let mut list = DisplayList::new();
+                    let mut nodes = Vec::new();
+                    let mut measurer = TextMeasurer::new();
+                    view.paint(Rect::new(0.0, 0.0, width, 740.0),
+                        &mut PaintContext::new(&mut list, &theme, &theme.typography, &mut measurer)
+                            .with_accessibility_nodes(&mut nodes));
+                    let button = nodes.iter().find(|node| node.role == AccessibilityRole::Button
+                        && node.label.as_deref() == Some(close) && node.enabled).unwrap();
+                    assert!(button.bounds.origin.x + button.bounds.size.width <= width);
+                    assert!(nodes.iter().any(|node| node.label.as_deref() == Some(reason)));
+                    assert!(!nodes.iter().any(|node| node.label.as_deref() == Some(next)));
+                }
+            }
+        }
+    }
 
     #[test]
     fn welcome_and_terms_expose_localized_labels_and_identify_the_original_document() {

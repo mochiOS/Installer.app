@@ -12,7 +12,7 @@ pub(super) fn docs() -> Documents {
     Documents::load(&documents::resource_root()).unwrap()
 }
 fn wizard() -> Wizard {
-    Wizard::new(Ok(docs()), "test-release".into())
+    Wizard::new(Ok(docs()), "test-release".into(), true)
 }
 pub(super) fn consent(record: &mut ConsentRecord, docs: &Documents) {
     record.terms = Some(docs.receipt("terms.txt", 1));
@@ -192,6 +192,45 @@ fn source_readonly_unknown_capacity_and_unidentified_media_are_not_destinations(
     );
 }
 #[test]
+fn destination_explains_incomplete_inventory_and_unsupported_media() {
+    use backend::BlockReason;
+    let mut snapshot = inventory().snapshot;
+    let check = |snapshot: &Snapshot, reason| {
+        let result = Inventory::from_snapshot(snapshot.clone());
+        assert!(result.target(20).is_none());
+        assert_eq!(result.disks.iter().find(|d| d.entry.id == 20).unwrap().blocked, Some(reason));
+    };
+    snapshot.physical_inventory_unavailable = true;
+    check(&snapshot, BlockReason::IncompleteInventory);
+    snapshot.physical_inventory_unavailable = false;
+    snapshot.entries[3].sector_bytes = 4096;
+    check(&snapshot, BlockReason::UnsupportedSector);
+    snapshot.entries[3].read_only = Some(true);
+    check(&snapshot, BlockReason::ReadOnly);
+    snapshot.entries[3].read_only = None;
+    check(&snapshot, BlockReason::UnknownAccess);
+}
+
+#[test]
+fn preview_stops_before_preparation_and_can_refresh_or_close() {
+    let core = controller::Controller::new();
+    let mut w = core.model.borrow_mut();
+    consent(&mut w.record, &docs());
+    assert!(w.consent_ready());
+    w.page = Page::Destination;
+    w.inventory = Some(inventory());
+    w.apply(Action::SelectDisk(20), 1);
+    assert!(w.target().is_some());
+    assert!(!w.can_next());
+    assert!(matches!(w.apply(Action::Next, 1), Effect::None));
+    assert_eq!(w.page, Page::Destination);
+    assert!(matches!(w.apply(Action::Refresh, 1), Effect::Discover));
+    w.discovered(Ok(inventory()));
+    assert!(w.selected_disk.is_none());
+    assert!(matches!(w.apply(Action::Quit, 1), Effect::Quit));
+}
+
+#[test]
 fn writes_require_a_valid_plan_and_a_separate_final_confirmation() {
     let mut w = wizard();
     consent(&mut w.record, &docs());
@@ -244,7 +283,7 @@ struct TestBackend {
     failure: u8,
 }
 impl Backend for TestBackend {
-    fn inventory(&self) -> Result<Inventory, String> {
+    fn inventory(&self) -> Result<Inventory, appcore::Error> {
         Ok(inventory())
     }
     fn prepare(&self, _: &Disk, _: &str) -> Result<Plan, String> {
@@ -379,7 +418,7 @@ fn data_policy_versions_are_independent_and_locale_falls_back_to_english() {
     let mut record = ConsentRecord::default();
     consent(&mut record, &documents);
     documents.catalog.data_policies[0].version = "purpose-v2".into();
-    let mut w = Wizard::new(Ok(documents.clone()), "test-release".into());
+    let mut w = Wizard::new(Ok(documents.clone()), "test-release".into(), true);
     w.record = record;
     assert!(!w.consent_ready());
     assert!(documents.legal_matches(&w.record));
@@ -470,7 +509,7 @@ fn full_wizard_reaches_completion_only_after_confirmed_verified_test_installatio
     }
     assert_eq!(w.page, Page::ConsentSummary);
     assert!(matches!(w.apply(Action::Next, 7), Effect::Discover));
-    w.discovered(backend.inventory());
+    w.discovered(Ok(backend.inventory().unwrap()));
     assert_eq!(w.page, Page::Destination);
     w.apply(Action::SelectDisk(20), 8);
     let Effect::Prepare(disk) = w.apply(Action::Next, 9) else {
@@ -528,16 +567,9 @@ fn mounted_data_disks_and_unresolved_mounts_are_not_destinations() {
     snapshot.entries.push(volume);
     let mounted = Inventory::from_snapshot(snapshot.clone());
     assert!(mounted.target(20).is_none());
-    assert!(
-        mounted
-            .disks
-            .iter()
-            .find(|d| d.entry.id == 20)
-            .unwrap()
-            .blocked
-            .as_ref()
-            .unwrap()
-            .contains("mounted volume")
+    assert_eq!(
+        mounted.disks.iter().find(|d| d.entry.id == 20).unwrap().blocked,
+        Some(backend::BlockReason::Mounted)
     );
     snapshot.entries.last_mut().unwrap().parent = Some(999);
     assert!(Inventory::from_snapshot(snapshot).target(20).is_none());

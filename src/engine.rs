@@ -23,7 +23,9 @@ pub fn install(
         return Err("Required legal confirmations or data choices are missing or outdated.".into());
     }
     progress(Progress::stage("Rechecking the installation destination…"));
-    let inventory = backend.inventory()?;
+    let inventory = backend
+        .inventory()
+        .map_err(|_| "Could not recheck the installation destination.")?;
     if !inventory
         .target(request.plan.target.id)
         .is_some_and(|d| d.entry == request.plan.target)
