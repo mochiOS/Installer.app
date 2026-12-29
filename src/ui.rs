@@ -193,12 +193,17 @@ impl InstallerView {
                 if let Some(inventory) = &model.inventory {
                     if inventory.disks.is_empty() { content = content.child(Self::paragraph(self.language.text("No physical disks are available.", "利用できる物理ディスクがありません。"))); }
                     for disk in &inventory.disks {
+                        let capacity = if disk.entry.capacity == 0 {
+                            self.language.text("Capacity unknown", "容量不明").to_owned()
+                        } else {
+                            bytes(disk.entry.capacity)
+                        };
                         content = content.child(core.button(&disk.entry.name, Action::SelectDisk(disk.entry.id))
                             .enabled(disk.blocked.is_none()).accessibility_selected(model.selected_disk == Some(disk.entry.id))
                             .style(if model.selected_disk == Some(disk.entry.id) { ButtonStyle::Primary } else { ButtonStyle::Standard }))
                             .child(self.metadata(match self.language {
-                                Language::English => format!("{} · Disk ID {} · {}-byte sectors", bytes(disk.entry.capacity), disk.entry.id, disk.entry.sector_bytes),
-                                Language::Japanese => format!("{} · ディスク ID {} · セクター {} バイト", bytes(disk.entry.capacity), disk.entry.id, disk.entry.sector_bytes),
+                                Language::English => format!("{} · Disk ID {} · {}-byte sectors", capacity, disk.entry.id, disk.entry.sector_bytes),
+                                Language::Japanese => format!("{} · ディスク ID {} · セクター {} バイト", capacity, disk.entry.id, disk.entry.sector_bytes),
                             }));
                         if let Some(reason) = &disk.blocked { content = content.child(self.metadata(reason)); }
                     }
