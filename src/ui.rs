@@ -74,6 +74,35 @@ impl InstallerView {
     fn paragraph(text: impl Into<String>) -> Text {
         Text::body(text.into())
     }
+    // Format only standalone headings in the bundled policy documents.
+    // Preserve the original text for receipts and keep license bodies verbatim.
+    fn policy_body(&self, page: Page, source: &str) -> VStack {
+        let mut body = Self::stack();
+        for (index, block) in source.split("\n\n").enumerate() {
+            let block = block.trim_end_matches('\n');
+            if block.is_empty() {
+                continue;
+            }
+            if !block.contains('\n') {
+                if let Some(title) = block.strip_prefix("# ") {
+                    if index != 0 || title != self.page_title(page) {
+                        body = body.child(Text::styled(title, TextRole::TitleMedium));
+                    }
+                    continue;
+                }
+                if let Some(title) = block.strip_prefix("## ") {
+                    body = body.child(Text::styled(title, TextRole::TitleMedium));
+                    continue;
+                }
+                if let Some(title) = block.strip_prefix("### ") {
+                    body = body.child(Text::styled(title, TextRole::TitleSmall));
+                    continue;
+                }
+            }
+            body = body.child(Self::paragraph(block));
+        }
+        body
+    }
     fn metadata(&self, text: impl Into<String>) -> Text {
         Text::metadata(text.into()).color(self.theme.get().colors.text_secondary)
     }
@@ -123,11 +152,11 @@ impl InstallerView {
             Page::Terms => Box::new(self.heading(self.language.text("Terms of Use", "利用規約"), self.language.text("Online service terms do not apply to a local installation.", "ローカルインストールにオンラインサービスの規約への同意は必要ありません。"))
                 .child(self.metadata(format!("{} {}", self.language.text("Document version:", "文書の版"), docs.catalog.document_version)))
                 .child(self.policy_document_notice())
-                .child(Self::paragraph(docs.text("terms.txt")))),
+                .child(self.policy_body(model.page, &docs.text("terms.txt")))),
             Page::Privacy => Box::new(self.heading(self.language.text("Privacy Policy", "プライバシーポリシー"), self.language.text("Usage statistics and automatic reporting are disabled.", "利用統計と診断情報の自動送信は停止中です。"))
                 .child(self.metadata(format!("{} {}", self.language.text("Document version:", "文書の版"), docs.catalog.document_version)))
                 .child(self.policy_document_notice())
-                .child(Self::paragraph(docs.text("privacy.txt")))),
+                .child(self.policy_body(model.page, &docs.text("privacy.txt")))),
             Page::Licenses => {
                 let mut names = List::new();
                 for (index, license) in docs.catalog.licenses.iter().enumerate() {
@@ -224,14 +253,21 @@ impl InstallerView {
                         } else {
                             bytes(disk.entry.capacity)
                         };
-                        content = content.child(core.button(&disk.entry.name, Action::SelectDisk(disk.entry.id))
-                            .enabled(disk.blocked.is_none()).accessibility_selected(model.selected_disk == Some(disk.entry.id))
-                            .style(if model.selected_disk == Some(disk.entry.id) { ButtonStyle::Primary } else { ButtonStyle::Standard }))
-                            .child(self.metadata(match self.language {
-                                Language::English => format!("{} · Disk ID {} · {}-byte sectors", capacity, disk.entry.id, disk.entry.sector_bytes),
-                                Language::Japanese => format!("{} · ディスク ID {} · セクター {} バイト", capacity, disk.entry.id, disk.entry.sector_bytes),
-                            }));
-                        if let Some(reason) = &disk.blocked { content = content.child(self.metadata(self.disk_reason(reason))); }
+                        if model.installation_enabled && disk.blocked.is_none() {
+                            let selected = model.selected_disk == Some(disk.entry.id);
+                            content = content.child(core.button(&disk.entry.name, Action::SelectDisk(disk.entry.id))
+                                .accessibility_selected(selected)
+                                .style(if selected { ButtonStyle::Primary } else { ButtonStyle::Standard }));
+                        } else {
+                            content = content.child(Text::styled(&disk.entry.name, TextRole::TitleSmall));
+                        }
+                        content = content.child(self.metadata(match self.language {
+                            Language::English => format!("{} · {}-byte sectors", capacity, disk.entry.sector_bytes),
+                            Language::Japanese => format!("{} · セクター {} バイト", capacity, disk.entry.sector_bytes),
+                        }));
+                        if let Some(reason) = &disk.blocked {
+                            content = content.child(Self::paragraph(self.disk_reason(reason)));
+                        }
                     }
                 } else if model.busy == Some(Busy::Discovering) { content = content.child(Self::paragraph(self.language.text("Reading disk information…", "ディスク情報を読み込み中…"))); }
                 Box::new(content)
@@ -289,11 +325,16 @@ impl InstallerView {
         }
     }
     fn summary_row(&self, core: &Controller, title: &str, value: &str, page: Page) -> HStack {
+        let action = if matches!(page, Page::Collection(_)) {
+            self.language.text("Change…", "変更…")
+        } else {
+            self.language.text("Read", "読む")
+        };
         HStack::new()
             .alignment(StackAlignment::Center)
             .gap(StackGap::Medium)
             .child(self.info(title, value).layout().flex_grow(1.0))
-            .child(core.button(self.language.text("Change…", "変更…"), Action::Edit(page)).toolbar())
+            .child(core.button(action, Action::Edit(page)).toolbar())
     }
     fn sidebar(&self) -> VStack {
         let model = self.core.model.borrow();
@@ -638,6 +679,10 @@ mod localization_tests {
                     assert!(button.bounds.origin.x + button.bounds.size.width <= width);
                     assert!(nodes.iter().any(|node| node.label.as_deref() == Some(reason)));
                     assert!(!nodes.iter().any(|node| node.label.as_deref() == Some(next)));
+                    for name in ["Installation media", "Target disk"] {
+                        assert!(nodes.iter().any(|node| node.label.as_deref() == Some(name)
+                            && node.role != AccessibilityRole::Button));
+                    }
                 }
             }
         }
@@ -668,6 +713,11 @@ mod localization_tests {
             let terms_nodes = render(Page::Terms, 550.0);
             assert!(terms_nodes.iter().any(|node| node.label.as_deref() == Some(terms)));
             assert!(terms_nodes.iter().any(|node| node.label.as_deref() == Some(notice)));
+            for page in [Page::Terms, Page::Privacy] {
+                let nodes = render(page, 1040.0);
+                assert!(nodes.iter().any(|node| node.label.as_deref() == Some("適用範囲")));
+                assert!(!nodes.iter().any(|node| node.label.as_deref().is_some_and(|s| s.starts_with('#'))));
+            }
             let button = terms_nodes.iter().find(|node| node.role == AccessibilityRole::Button
                 && node.label.as_deref() == Some(agree) && node.enabled).unwrap();
             assert!(button.bounds.origin.x + button.bounds.size.width <= 550.0);

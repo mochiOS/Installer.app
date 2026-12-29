@@ -16,9 +16,14 @@
 
 The three policy versions are independent of legal-document revisions and of
 one another. Disclosures are keyed by category and locale in `legal/catalog.json`;
-English is the UI default and locale fallback. No shared localization API was
-found in AppCore; Settings currently owns its own language preference. This
-implementation does not invent or replace an OS localization service.
+the interface uses AppCore's `Language::current()`. The terms and privacy
+policy are shown in their original Japanese, with standalone heading markers
+rendered using ViewKit typography. The stored documents and receipts are
+unchanged. License bodies are displayed verbatim.
+
+The read-only preview ends at Disk Information. It permits inventory refresh,
+back navigation and closing. Disk names and protection reasons are informational
+and do not initiate destination selection or installation.
 
 The installer and Secure UI read the same legal catalog.
 Keep the project notice and Apache text in sync with the workspace readme and
